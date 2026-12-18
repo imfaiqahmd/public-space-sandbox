@@ -245,7 +245,7 @@ const SL = [
 const PRESETS = [
  {id:'civic',n:'Civic square',v:{enclosure:85,benches:90,cafes:45,security:15,traffic:5,lighting:85,adapt:80}},
  {id:'mall',n:'Private mall (POPS)',v:{enclosure:95,benches:20,cafes:90,security:85,traffic:10,lighting:90,adapt:30}},
- {id:'plaza',n:'Concrete plaza',v:{enclosure:15,benches:10,cafes:10,security:30,traffic:40,lighting:30,adapt:20}},
+ {id:'plaza',n:'Concrete plaza',v:{enclosure:10,benches:10,cafes:5,security:35,traffic:50,lighting:25,adapt:15}},
  {id:'car',n:'Car corridor',v:{enclosure:40,benches:15,cafes:30,security:40,traffic:78,lighting:40,adapt:25}}
 ];
 const METERS = [
@@ -261,19 +261,33 @@ let pinned=null, night=false, lastTip=null, theme='custom', edited=false;
 let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- scoring ----------
+// Each choice has a sweet spot. After Carmona (2019): enclosure helps but is "not a prerequisite" and sealed,
+// gated edges hurt (p. 49, 53); traffic should be slowed, not banned (p. 55); safety comes first from activity
+// and care, not policing (p. 55-56); robust spaces host a market on a Monday and quiet on a Sunday (p. 57).
+const CURVE={
+  enclosure:[[0,.35],[40,.65],[75,1],[90,1],[100,.85]],
+  benches:[[0,.1],[70,1],[100,1]],
+  cafes:[[0,.15],[45,.9],[60,1],[85,1],[100,.9]],
+  security:[[0,.9],[10,1],[30,1],[60,.45],[100,0]],
+  traffic:[[0,.88],[15,1],[35,1],[65,.45],[100,.05]],
+  lighting:[[0,.1],[65,1],[100,1]],
+  adapt:[[0,.15],[40,.85],[55,1],[85,1],[100,.85]]
+};
+function q(k,v){const c=CURVE[k];for(let i=1;i<c.length;i++)if(v<=c[i][0]){const [a,fa]=c[i-1],[b,fb]=c[i];return fa+(fb-fa)*(v-a)/(b-a)}return c[c.length-1][1]}
 function score(s){
-  const rights = clamp(Math.round(100 - s.security*.65 + s.benches*.25 + s.adapt*.1),10,100);
-  const vitality = clamp(Math.round(s.cafes*.3 + s.benches*.3 + s.lighting*.2 + s.adapt*.2),10,100);
-  const enclosure = clamp(s.enclosure,10,100);
-  const traffic = clamp(Math.round(100 - s.traffic*.85),10,100);
+  const Q=k=>q(k,s[k]);
+  const rights = clamp(Math.round(100*(.6*Q('security')+.25*Q('benches')+.15*Q('enclosure'))),5,100);
+  const vitality = clamp(Math.round(100*(.3*Q('cafes')+.3*Q('benches')+.2*Q('lighting')+.2*Q('adapt'))),5,100);
+  const enclosure = clamp(Math.round(100*Q('enclosure')),5,100);
+  const traffic = clamp(Math.round(100*Q('traffic')),5,100);
   const overall = Math.round((rights+vitality+enclosure+traffic)/4);
   return {rights,vitality,enclosure,traffic,overall};
 }
 function gradeOf(o){
-  if(o>=80) return ['A','Great public space','--c-benches'];
-  if(o>=65) return ['B','Good public space','--c-enclosure'];
-  if(o>=50) return ['C','Works for some people','--c-cafes'];
-  if(o>=35) return ['D','Weak public space','--markup'];
+  if(o>=85) return ['A','Great public space','--c-benches'];
+  if(o>=70) return ['B','Good public space','--c-enclosure'];
+  if(o>=55) return ['C','Works for some people','--c-cafes'];
+  if(o>=40) return ['D','Weak public space','--markup'];
   return ['F','Not really public','--markup'];
 }
 const word = (d,v)=>d.w[v>70?2:v>35?1:0];
@@ -311,17 +325,17 @@ function update(){
   } else {$('cmp').textContent='';$('pinBtn').textContent='Pin to compare'}
   // best single move: shift each choice 30 points in its better direction
   let best=null;
-  SL.forEach(d=>{
-    const t=clamp(S[d.k]+30*d.good,0,100); if(t===S[d.k]) return;
+  SL.forEach(d=>{[-30,-15,15,30].forEach(dv=>{
+    const t=clamp(S[d.k]+dv,0,100); if(t===S[d.k]) return;
     const gain=score({...S,[d.k]:t}).overall-sc.overall;
-    if(!best||gain>best.gain) best={d,t,gain};
-  });
+    if(!best||gain>best.gain||(gain===best.gain&&Math.abs(t-S[d.k])<Math.abs(best.t-S[best.d.k]))) best={d,t,gain,up:t>S[d.k]};
+  })});
   lastTip=best;
   if(best&&best.gain>0){
-    $('tipText').innerHTML=`${best.d.good>0?'Raise':'Lower'} <b>${best.d.n.toLowerCase()}</b> to ${best.t} for about +${best.gain}.`;
+    $('tipText').innerHTML=`${best.up?'Raise':'Lower'} <b>${best.d.n.toLowerCase()}</b> to ${best.t} for about +${best.gain}.`;
     $('tipBtn').hidden=false;
   } else {
-    $('tipText').textContent='Every choice is close to its best. Try another scenario to compare.';
+    $('tipText').textContent='Every choice is in its sweet spot. Try another scenario to compare.';
     $('tipBtn').hidden=true;
   }
 }
@@ -353,7 +367,7 @@ let W=800,H=500,SC=1,OX=0,OY=0;
 function resize(){
   const dpr=Math.min(devicePixelRatio||1,2),r=cv.getBoundingClientRect();
   W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;
-  WH=clamp(WW*H/Math.max(W,1),560,1100);SC=Math.min(W/WW,H/WH);OX=(W-WW*SC)/2;OY=(H-WH*SC)/2;
+  WH=clamp(WW*H/Math.max(W,1),430,1100);SC=Math.min(W/WW,H/WH);OX=(W-WW*SC)/2;OY=(H-WH*SC)/2;
   ctx.setTransform(dpr,0,0,dpr,0,0);
 }
 new ResizeObserver(resize).observe(cv); resize();
@@ -391,7 +405,7 @@ function layout(){
   const built=new Set(order.slice(0,nb));
   plots.forEach(p=>p.built=built.has(p.i));
   const shops=order.filter(i=>built.has(i)).slice(0,Math.round(S.cafes/100*nb));
-  plots.forEach(p=>p.shop=shops.includes(p.i));
+  plots.forEach(p=>{p.shop=shops.includes(p.i);p.sq=sq});
   const kiosks=nb<3?Math.round(S.cafes/100*4):0;
   const height=12+S.enclosure*.34;
   const lanes=S.traffic<15?1:S.traffic<45?2:S.traffic<75?3:4;
@@ -518,13 +532,14 @@ function buildings(L){
   TAG=null;
 }
 function frontage(b){
-  if(b.face==='s')return{horiz:true,x:b.x+10,y:b.y+b.h-2,len:b.w-20,d:11,out:[0,1]};
+  if(b.face==='s'){const x0=Math.max(b.x+10,b.sq.x0+4),x1=Math.min(b.x+b.w-10,b.sq.x1-4);return{horiz:true,x:x0,y:b.y+b.h-2,len:Math.max(0,x1-x0),d:11,out:[0,1]}}
   if(b.face==='e')return{horiz:false,x:b.x+b.w-2,y:b.y+10,len:b.h-20,d:11,out:[1,0]};
   return{horiz:false,x:b.x-9,y:b.y+10,len:b.h-20,d:11,out:[-1,0]};
 }
 
 // ----- the square's contents -----
 const TREE_SPOTS=[[.10,.22],[.90,.22],[.10,.80],[.90,.80],[.30,.14],[.70,.14],[.27,.62],[.73,.62],[.50,.88],[.42,.36],[.58,.36],[.19,.45]];
+const BENCH_SPOTS=[[.40,.20],[.60,.20],[.38,.50],[.62,.50],[.36,.90],[.64,.90],[.22,.13],[.78,.13],[.05,.56],[.95,.56],[.20,.90],[.80,.90]];
 const LAWNS=[[.14,.30,.20,.38],[.66,.30,.20,.38]];
 const STALL_ROW=.72;
 const SEATS=[];
@@ -566,12 +581,14 @@ function contents(L,T){
   const nt=Math.round(S.benches/100*TREE_SPOTS.length),nbn=Math.round(S.benches/100*10);
   TAG='trees';
   for(let i=0;i<nt;i++){const [fx,fy]=TREE_SPOTS[i];if(!free(L,fx))continue;tree(X(fx),Y(fy),15+rnd(i)*7,i)}
-  for(let i=0;i<nbn;i++){const [fx,fy]=TREE_SPOTS[i];if(!free(L,fx))continue;const x=X(fx)+(fx<.5?26:-26),y=Y(fy)+18;bench(x,y);SEATS.push({x:x-7,y:y,kind:'bench'},{x:x+7,y:y,kind:'bench'})}
+  const nb2=Math.round(S.benches/100*BENCH_SPOTS.length);
+  for(let i=0;i<nb2;i++){const [fx,fy]=BENCH_SPOTS[i];if(!free(L,fx))continue;const x=X(fx),y=Y(fy);bench(x,y);SEATS.push({x:x-12,y:y+2,kind:'bench'},{x:x,y:y+2,kind:'bench'},{x:x+12,y:y+2,kind:'bench'})}
   // café tables in front of active frontages
   TAG='cafes';
   L.plots.forEach(b=>{if(!b.shop)return;const f=frontage(b),n=Math.max(2,Math.round(f.len/48));
     for(let k=0;k<n;k++){const t=(k+.5)/n,ux=f.horiz?f.x+t*f.len:(f.out[0]>0?f.x+32:f.x-22),uy=f.horiz?f.y+30:f.y+t*f.len;
       if(L.park&&ux<X(L.park.fx1+.04))continue;
+      if(f.horiz?(ux<sq.x0+44||ux>sq.x1-44):(uy<sq.y0+58||uy>sq.y1-18))continue;
       umbrella(ux,uy,SHOPC(b.i+k));SEATS.push({x:ux-13,y:uy+2,kind:'cafe'},{x:ux+13,y:uy-2,kind:'cafe'})}});
   for(let i=0;i<L.kiosks;i++){const x=X(.5+i*.15),y=Y(.08);rr(x-20,y-12,40,24,4,SHOPC(i));rr(x-16,y-8,32,16,3,'#fbf3df');umbrella(x,y+34,SHOPC(i+1));SEATS.push({x:x-13,y:y+36,kind:'cafe'},{x:x+13,y:y+32,kind:'cafe'})}
   // pop-up market and events
@@ -596,11 +613,16 @@ function tree(x,y,r,i){
   hot(x-r,y-r,2*r,2*r);
 }
 function bench(x,y){
-  const look=LOOK();
-  if(look==='plaza'){rr(x-17,y-6,34,12,0,'#a8a59e');ctx.strokeStyle='#8d8a83';ctx.lineWidth=1;ctx.strokeRect(x-17,y-6,34,12);return}
-  if(look==='mall'){rr(x-15,y-4,30,8,1,'#2c333c');ctx.fillStyle='#b8932f';ctx.fillRect(x-15,y-1,30,1.5);return}
-  if(look==='car'){rr(x-15,y-3,30,6,1,'#6f7a82');return}
-  rr(x-15,y-4,30,8,2,'#8a5a2b');ctx.fillStyle='rgba(255,255,255,.25)';ctx.fillRect(x-13,y-3,26,2);
+  // a bench seen from above: shadow, seat slats and a backrest
+  const look=LOOK(),w=40,h=13;
+  hot(x-w/2,y-h/2,w,h,'trees');
+  ctx.fillStyle='rgba(50,40,25,.22)';ctx.fillRect(x-w/2+3,y-h/2+4,w,h);
+  if(look==='plaza'){ctx.fillStyle='#b3b0a8';ctx.fillRect(x-w/2,y-h/2,w,h+2);ctx.strokeStyle='#85827b';ctx.lineWidth=1.5;ctx.strokeRect(x-w/2,y-h/2,w,h+2);return}
+  const back=look==='mall'?'#1f252c':look==='car'?'#4f5a62':'#5e3b1c',seat=look==='mall'?'#3a424c':look==='car'?'#8a959c':'#a8713c',slat=look==='mall'?'#b8932f':'rgba(255,255,255,.28)';
+  ctx.fillStyle=back;ctx.fillRect(x-w/2,y-h/2,w,4);
+  ctx.fillStyle=seat;ctx.fillRect(x-w/2,y-h/2+4,w,h-4);
+  ctx.fillStyle=slat;for(let k=1;k<3;k++)ctx.fillRect(x-w/2+2,y-h/2+4+k*3,w-4,1);
+  ctx.fillStyle=back;ctx.fillRect(x-w/2-2,y-h/2,3,h);ctx.fillRect(x+w/2-1,y-h/2,3,h);
 }
 function umbrella(x,y,c){
   circ(x+4,y+5,15,'rgba(60,45,25,.18)');
@@ -826,7 +848,7 @@ function showSpot(k,x,y,r,wx,wy){
     h+='</div>';
   } else {
     h+=`<p>${inf.m}</p>`;
-    if(lastTip&&lastTip.gain>0) h+=`<div class="row"><button data-k="${lastTip.d.k}" data-v="${lastTip.t}"><span>${lastTip.d.good>0?'Raise':'Lower'} ${lastTip.d.n.toLowerCase()} to ${lastTip.t}</span><em class="up">+${lastTip.gain}</em></button></div>`;
+    if(lastTip&&lastTip.gain>0) h+=`<div class="row"><button data-k="${lastTip.d.k}" data-v="${lastTip.t}"><span>${lastTip.up?'Raise':'Lower'} ${lastTip.d.n.toLowerCase()} to ${lastTip.t}</span><em class="up">+${lastTip.gain}</em></button></div>`;
   }
   el.innerHTML=h;el.hidden=false;
   el.querySelector('.x').onclick=closeSpot;
